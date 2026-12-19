@@ -168,7 +168,7 @@ node scripts/gen-meter-key.mjs
 node scripts/send-reading.mjs --kwh 12.5 --key ./meter-key.json
 ```
 
-> **Building real hardware?** See the [Hardware Meter Integration Guide](docs/HARDWARE_METER_INTEGRATION_GUIDE.md) for the full onboarding quick-start, Ed25519 signing protocol, API specification, and meter certification checklist.
+> **Building real hardware?** Start with the [Meter Quick-Start Guide](docs/METER_QUICKSTART.md) — a concise walkthrough covering key generation, signing a reading, and your first `POST /api/readings`. For the full reference, see the [Hardware Meter Integration Guide](docs/HARDWARE_METER_INTEGRATION_GUIDE.md) (Ed25519 signing protocol, API specification, and meter certification checklist).
 
 ### API Documentation
 

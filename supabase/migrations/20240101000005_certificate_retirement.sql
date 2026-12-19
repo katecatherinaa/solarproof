@@ -1,8 +1,17 @@
 -- Migration 005: certificate retirement enhancements
--- Adds retire_tx_hash to certificates and a retirement_events audit table
+-- Adds retire_tx_hash, retired_at, and retirement_reason to certificates
+-- and a retirement_events audit table
 
 alter table certificates
   add column if not exists retire_tx_hash text;
+
+alter table certificates
+  add column if not exists retired_at timestamptz;
+
+alter table certificates
+  add column if not exists retirement_reason text;
+
+create index if not exists certificates_retired_at_idx on certificates(retired_at);
 
 create table if not exists retirement_events (
   id uuid primary key default gen_random_uuid(),

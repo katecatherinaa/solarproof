@@ -245,6 +245,10 @@ curl https://soroban-testnet.stellar.org \
 curl https://horizon-testnet.stellar.org/health
 ```
 
+**Sustained RPC outage**
+
+If the RPC is unreachable or unhealthy for more than a few minutes, the circuit breaker in `lib/stellar.ts` will open and block outbound Stellar calls. For the full incident procedure — detection, checking Stellar network status, resetting the circuit breaker, and replaying queued readings — see [`docs/runbooks/stellar-rpc-outage.md`](./runbooks/stellar-rpc-outage.md).
+
 **Testnet resets**
 
 The Stellar testnet resets periodically (roughly quarterly). After a reset:
@@ -342,5 +346,6 @@ For SolarProof contract-specific error codes, see [`docs/CONTRACT_INTERFACE_DOCS
 - [`docs/DEPLOYMENT.md`](./DEPLOYMENT.md) — deploy and upgrade contracts
 - [`docs/deployments.md`](./deployments.md) — current contract IDs per network
 - [`docs/METER_INTEGRATION.md`](./METER_INTEGRATION.md) — meter key setup
+- [`docs/runbooks/stellar-rpc-outage.md`](./runbooks/stellar-rpc-outage.md) — incident runbook for Stellar RPC outages
 - [Stellar Developers: Error Codes](https://developers.stellar.org/docs/data/horizon/api-reference/errors/result-codes)
 - [Soroban RPC Reference](https://developers.stellar.org/docs/data/rpc/api-reference)

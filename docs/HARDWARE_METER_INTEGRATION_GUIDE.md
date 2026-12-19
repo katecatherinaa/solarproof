@@ -6,6 +6,8 @@ This guide is for hardware manufacturers who want to integrate their smart meter
 
 ## Quick Start (5 Steps)
 
+> **New meter manufacturer?** Start with the concise [Meter Quick-Start Guide](./METER_QUICKSTART.md) — a short onboarding walkthrough covering key generation, the signing protocol, and your first successful `POST /api/readings`. Come back to this guide for the full reference and certification checklist.
+
 New to SolarProof hardware integration? Follow these five steps to get your first signed reading submitted. Each step links to the detailed section below.
 
 1. **Generate a keypair** — run `node scripts/gen-meter-key.mjs` to produce `meter-key.json` (an Ed25519 keypair for testing). See [Step 1 — Generate and Register the Meter Keypair](#step-1--generate-and-register-the-meter-keypair).

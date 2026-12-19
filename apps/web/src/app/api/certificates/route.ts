@@ -29,7 +29,55 @@ const QuerySchema = z.object({
   date_to: z.string().optional(),
   min_kwh: z.coerce.number().nonnegative().optional(),
   max_kwh: z.coerce.number().nonnegative().optional(),
+  meter_id: z
+    .string()
+    .trim()
+    .optional()
+    .refine((value) => value === undefined || value === '' || SAFE_SEARCH_PATTERN.test(value), {
+      message: 'meter_id may only contain letters, numbers, hyphens and underscores',
+    }),
+  owner: z
+    .string()
+    .trim()
+    .optional()
+    .refine((value) => value === undefined || value === '' || SAFE_SEARCH_PATTERN.test(value), {
+      message: 'owner may only contain letters, numbers, hyphens and underscores',
+    }),
+  format: z.enum(['json', 'csv']).optional(),
 })
+
+const REPORT_BUCKET = 'certificate-reports'
+
+const CSV_COLUMNS = [
+  'id',
+  'meter_id',
+  'owner',
+  'kwh',
+  'issued_at',
+  'expires_at',
+  'retired',
+  'retired_at',
+  'retirement_reason',
+  'retired_by',
+  'mint_tx_hash',
+] as const
+
+function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const str = String(value)
+  // Guard against spreadsheet formula injection
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str
+  if (/[",\r\n]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`
+  }
+  return safe
+}
+
+function toCsv(rows: Array<Record<string, unknown>>): string {
+  const header = CSV_COLUMNS.join(',')
+  const lines = rows.map((row) => CSV_COLUMNS.map((col) => csvEscape(row[col])).join(','))
+  return [header, ...lines].join('\r\n') + '\r\n'
+}
 
 /**
  * GET /api/v1/certificates
@@ -43,10 +91,19 @@ const QuerySchema = z.object({
  * Filter params:
  *   q          — prefix search on certificate id or meter_id (via readings join)
  *   status     — "active" | "retired"
- *   date_from  — ISO date string (inclusive lower bound on issued_at)
- *   date_to    — ISO date string (inclusive upper bound on issued_at)
+ *   date_from  — ISO date string (inclusive lower bound on issued_at, or
+ *                retired_at when status=retired)
+ *   date_to    — ISO date string (inclusive upper bound on issued_at, or
+ *                retired_at when status=retired)
  *   min_kwh    — inclusive lower bound on kwh
  *   max_kwh    — inclusive upper bound on kwh
+ *   meter_id   — exact match on the joined reading's meter_id
+ *   owner      — exact match on the certificate owner / cooperative id
+ *   format     — "json" (default) | "csv"; CSV is also returned when the
+ *                request sends `Accept: text/csv`
+ *
+ * CSV exports are persisted to the `certificate-reports` storage bucket and
+ * recorded in `certificate_reports` so the admin UI can list historical runs.
  *
  * Cursor design:
  *   - The cursor encodes the `issued_at` timestamp of the last-seen row.
@@ -75,7 +132,13 @@ export async function GET(req: NextRequest) {
     date_to: dateTo,
     min_kwh: minKwh,
     max_kwh: maxKwh,
+    meter_id: meterId,
+    owner,
+    format,
   } = parsedQuery.data
+
+  const wantsCsv =
+    format === 'csv' || (req.headers.get('accept') ?? '').toLowerCase().includes('text/csv')
 
   const db = createServiceClient()
 
@@ -83,7 +146,7 @@ export async function GET(req: NextRequest) {
   let query = (db as any)
     .from('certificates')
     .select(
-      'id, kwh, issued_at, expires_at, retired, retired_at, retired_by, mint_tx_hash, readings!inner(meter_id)',
+      'id, kwh, issued_at, expires_at, retired, retired_at, retirement_reason, retired_by, owner, mint_tx_hash, readings!inner(meter_id)',
       { count: 'exact' }
     )
     .order('issued_at', { ascending: false })
@@ -99,10 +162,15 @@ export async function GET(req: NextRequest) {
 
   if (status === 'active') query = query.eq('retired', false)
   if (status === 'retired') query = query.eq('retired', true)
-  if (dateFrom) query = query.gte('issued_at', dateFrom)
-  if (dateTo) query = query.lte('issued_at', dateTo + 'T23:59:59.999Z')
+  // For retirement reports the date range applies to retired_at; otherwise
+  // it continues to bound issued_at.
+  const dateColumn = status === 'retired' ? 'retired_at' : 'issued_at'
+  if (dateFrom) query = query.gte(dateColumn, dateFrom)
+  if (dateTo) query = query.lte(dateColumn, dateTo + 'T23:59:59.999Z')
   if (minKwh !== undefined) query = query.gte('kwh', minKwh)
   if (maxKwh !== undefined) query = query.lte('kwh', maxKwh)
+  if (meterId) query = query.eq('readings.meter_id', meterId)
+  if (owner) query = query.eq('owner', owner)
 
   // Text search: match cert id prefix OR meter_id prefix via the joined reading.
   // `q` has already been validated against SAFE_SEARCH_PATTERN by QuerySchema,
@@ -122,7 +190,9 @@ export async function GET(req: NextRequest) {
     expires_at: string | null
     retired: boolean
     retired_at: string | null
+    retirement_reason: string | null
     retired_by: string | null
+    owner: string | null
     mint_tx_hash: string | null
     readings: { meter_id: string } | { meter_id: string }[]
   }>
@@ -136,6 +206,52 @@ export async function GET(req: NextRequest) {
     ...cert,
     meter_id: Array.isArray(readings) ? readings[0]?.meter_id : readings?.meter_id ?? null,
   }))
+
+  if (wantsCsv) {
+    const csv = toCsv(normalized)
+    const generatedAt = new Date().toISOString()
+    const reportId = crypto.randomUUID()
+    const objectPath = `retired-certificates/${generatedAt.slice(0, 10)}/${reportId}.csv`
+
+    // Persist the generated report for historical access. Storage failures are
+    // non-fatal: the caller still receives the CSV payload.
+    let storedPath: string | null = null
+    try {
+      const { error: uploadError } = await db.storage
+        .from(REPORT_BUCKET)
+        .upload(objectPath, csv, { contentType: 'text/csv', upsert: false })
+      if (!uploadError) {
+        storedPath = objectPath
+        await db.from('certificate_reports').insert({
+          id: reportId,
+          object_path: objectPath,
+          bucket: REPORT_BUCKET,
+          row_count: normalized.length,
+          filters: {
+            status: status ?? null,
+            date_from: dateFrom ?? null,
+            date_to: dateTo ?? null,
+            meter_id: meterId ?? null,
+            owner: owner ?? null,
+            q: q || null,
+          },
+          generated_at: generatedAt,
+        })
+      }
+    } catch {
+      // Ignore storage/audit failures — CSV is still returned to the caller.
+    }
+
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="certificates-${generatedAt.slice(0, 10)}.csv"`,
+        'X-Report-Id': reportId,
+        ...(storedPath ? { 'X-Report-Path': storedPath } : {}),
+      },
+    })
+  }
 
   return NextResponse.json({
     data: normalized,

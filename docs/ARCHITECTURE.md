@@ -206,6 +206,18 @@ locale catalog contains all translation keys.
 | Monitoring | Sentry | Runtime error tracking (client + server + edge) |
 | Analytics | Vercel Analytics + Speed Insights | Frontend performance and usage |
 
+### Circuit Breaker (`lib/stellar.ts`)
+
+The Stellar client wraps RPC calls in a circuit breaker so that a Stellar RPC
+outage fails fast instead of exhausting request capacity. When the circuit is
+open, calls to the Stellar network are short-circuited and readings are queued
+for later replay.
+
+For operator procedures when the circuit is open — how to detect the outage
+(Sentry alert, `/api/health`), how to check Stellar network status, how to
+reset the circuit breaker, and how to replay stuck jobs after recovery — see
+the [Stellar RPC Outage Runbook](./runbooks/stellar-rpc-outage.md).
+
 ### Energy Web Origin Bridge (`services/ew-origin-bridge/`)
 
 A standalone Node.js microservice (ethers.js) that mirrors each new SolarProof

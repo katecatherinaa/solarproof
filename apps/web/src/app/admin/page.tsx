@@ -19,6 +19,18 @@ interface Stats {
   active_meters: number
 }
 
+interface RetirementReport {
+  id: string
+  filename: string
+  date_from: string | null
+  date_to: string | null
+  meter_id: string | null
+  owner: string | null
+  row_count: number | null
+  created_at: string
+  download_url: string
+}
+
 function useAdminToken() {
   const [token, setToken] = useState(() =>
     typeof window !== 'undefined' ? (sessionStorage.getItem('admin_token') ?? '') : ''
@@ -46,6 +58,13 @@ async function fetchStats(token: string): Promise<Stats> {
   if (res.status === 401) throw new Error('Unauthorized')
   if (!res.ok) throw new Error('Failed to load stats')
   return res.json()
+}
+
+async function fetchRetirementReports(token: string): Promise<RetirementReport[]> {
+  const res = await fetch('/api/admin/certificates/reports', { headers: authHeaders(token) })
+  if (res.status === 401) throw new Error('Unauthorized')
+  if (!res.ok) throw new Error('Failed to load retirement reports')
+  return res.json().then((d) => d.data)
 }
 
 async function toggleSuspend(token: string, id: string, suspended: boolean): Promise<void> {
@@ -127,6 +146,17 @@ export default function AdminPage() {
   } = useQuery({
     queryKey: ['admin', 'stats', token],
     queryFn: () => fetchStats(token),
+    enabled: authed,
+    retry: false,
+  })
+
+  const {
+    data: reports,
+    isLoading: reportsLoading,
+    error: reportsError,
+  } = useQuery({
+    queryKey: ['admin', 'certificate-reports', token],
+    queryFn: () => fetchRetirementReports(token),
     enabled: authed,
     retry: false,
   })
@@ -256,6 +286,13 @@ export default function AdminPage() {
               >
                 Operators
               </a>
+              <a
+                href="#retirement-reports-heading"
+                onClick={closeDrawer}
+                className="rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-800"
+              >
+                Retirement reports
+              </a>
             </nav>
           </div>
         </div>
@@ -292,6 +329,92 @@ export default function AdminPage() {
               />
             </>
           )}
+        </div>
+      </section>
+
+      {/* Retirement reports */}
+      <section aria-labelledby="retirement-reports-heading" className="mb-8">
+        <h2
+          id="retirement-reports-heading"
+          className="mb-4 text-lg font-semibold text-gray-900 dark:text-gray-100"
+        >
+          Retirement reports
+        </h2>
+        {reportsError && (
+          <p role="alert" className="mb-4 text-sm text-red-600 dark:text-red-400">
+            {(reportsError as Error).message}
+          </p>
+        )}
+        <div className="overflow-x-auto rounded-xl border border-gray-200 dark:border-gray-800">
+          <table
+            className="min-w-full divide-y divide-gray-200 bg-white text-sm dark:divide-gray-800 dark:bg-gray-900"
+            aria-label="Retirement reports"
+            aria-busy={reportsLoading}
+          >
+            <thead>
+              <tr className="bg-gray-50 dark:bg-gray-800/50">
+                {['Report', 'Date range', 'Filters', 'Rows', 'Generated', 'Download'].map((h) => (
+                  <th
+                    key={h}
+                    scope="col"
+                    className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
+                  >
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-800">
+              {reportsLoading ? (
+                <>
+                  {Array.from({ length: 3 }).map((_, i) => (
+                    <TableRowSkeleton key={i} cols={6} />
+                  ))}
+                </>
+              ) : reports && reports.length > 0 ? (
+                reports.map((report) => (
+                  <tr key={report.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/40">
+                    <td className="max-w-[200px] truncate px-4 py-3 font-mono text-xs text-gray-700 dark:text-gray-300">
+                      {report.filename}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
+                      {report.date_from || report.date_to
+                        ? `${report.date_from ?? '…'} – ${report.date_to ?? '…'}`
+                        : 'All dates'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
+                      {report.meter_id || report.owner
+                        ? [report.meter_id && `meter: ${report.meter_id}`, report.owner && `owner: ${report.owner}`]
+                            .filter(Boolean)
+                            .join(', ')
+                        : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-600 dark:text-gray-400">
+                      {report.row_count != null ? report.row_count.toLocaleString() : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-xs text-gray-500 dark:text-gray-400">
+                      {new Date(report.created_at).toLocaleString()}
+                    </td>
+                    <td className="px-4 py-3">
+                      <a
+                        href={report.download_url}
+                        download={report.filename}
+                        className="inline-flex items-center rounded-md bg-yellow-100 px-2.5 py-1 text-xs font-medium text-yellow-800 hover:bg-yellow-200 dark:bg-yellow-900/30 dark:text-yellow-300 dark:hover:bg-yellow-900/50"
+                      >
+                        Download CSV
+                      </a>
+                    </td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td colSpan={6} className="px-4 py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                    No retirement reports generated yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
       </section>
 
