@@ -345,6 +345,38 @@ describe('POST /api/readings', () => {
     expect((await res.json()).error).toMatch(/api key/i)
   })
 
+  // ── body size limit ────────────────────────────────────────────────────────
+
+  it('returns 413 when the request body exceeds the 10 KB default limit', async () => {
+    const { privKey } = await makeKeypair()
+    const oversized = await makeBody(privKey, { padding: 'x'.repeat(11 * 1024) })
+    const res = await POST(makeRequest(oversized))
+    expect(res.status).toBe(413)
+    const body = await res.json()
+    expect(typeof body.error).toBe('string')
+    expect(typeof body.code).toBe('string')
+  })
+
+  it('honours READINGS_BODY_LIMIT_BYTES when configured', async () => {
+    const previous = process.env.READINGS_BODY_LIMIT_BYTES
+    process.env.READINGS_BODY_LIMIT_BYTES = '100'
+    try {
+      const { privKey } = await makeKeypair()
+      const body = await makeBody(privKey, { padding: 'x'.repeat(200) })
+      const res = await POST(makeRequest(body))
+      expect(res.status).toBe(413)
+      const json = await res.json()
+      expect(typeof json.error).toBe('string')
+      expect(typeof json.code).toBe('string')
+    } finally {
+      if (previous === undefined) {
+        delete process.env.READINGS_BODY_LIMIT_BYTES
+      } else {
+        process.env.READINGS_BODY_LIMIT_BYTES = previous
+      }
+    }
+  })
+
   // ── error schema conformance ───────────────────────────────────────────────
 
   it('all error responses conform to { error: string, code: string } schema', async () => {

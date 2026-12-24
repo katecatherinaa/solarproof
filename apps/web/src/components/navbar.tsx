@@ -424,6 +424,7 @@ export function Navbar({ locale }: NavbarProps) {
                 key={l.href}
                 href={l.href}
                 role="listitem"
+                data-tour={l.href === '/meters' ? 'meters' : l.href === '/certificates' ? 'certificates' : l.href === '/verify' ? 'verify' : undefined}
                 aria-current={active ? 'page' : undefined}
                 className={`text-sm transition-colors ${
                   active
@@ -508,6 +509,7 @@ export function Navbar({ locale }: NavbarProps) {
                   <li key={l.href}>
                     <Link
                       href={l.href}
+                      data-tour={l.href === '/meters' ? 'meters' : l.href === '/certificates' ? 'certificates' : l.href === '/verify' ? 'verify' : undefined}
                       aria-current={active ? 'page' : undefined}
                       className={`block rounded-md px-3 py-2 text-sm transition-colors ${
                         active

@@ -1778,6 +1778,54 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /api/v1/cooperative/meters/stats:
+    get:
+      operationId: getCooperativeMeterStatsV1
+      tags: [cooperative]
+      summary: Per-meter production summary for the caller's cooperative (v1)
+      description: |
+        Returns one summary row per meter belonging to the caller's cooperative,
+        aggregating total kWh produced, the number of readings, and the timestamp
+        of the most recent reading. Scoped to the cooperative in the caller's JWT.
+
+        Results are cached in Redis for 2 minutes (120 seconds).
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date_from
+          in: query
+          description: Inclusive lower bound on reading timestamp (ISO 8601 date or date-time)
+          schema:
+            type: string
+            format: date-time
+          example: '2026-01-01T00:00:00Z'
+        - name: date_to
+          in: query
+          description: Inclusive upper bound on reading timestamp (ISO 8601 date or date-time)
+          schema:
+            type: string
+            format: date-time
+          example: '2026-01-31T23:59:59Z'
+      responses:
+        '200':
+          description: Per-meter production summary
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              example: private, max-age=120
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MeterStats'
+              example:
+                - meter_id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  name: Rooftop Meter 001
+                  total_kwh: 1284.5
+                  reading_count: 96
+                  last_reading_at: '2026-01-31T23:45:00Z'
   /api/cooperative/invite:
     post:
       operationId: inviteCooperativeMember
@@ -1834,6 +1882,8 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
         '403':
           description: Caller is not an admin of the cooperative
         '409':
@@ -1882,6 +1932,48 @@ paths:
                     enum: [admin, viewer]
                   created_account:
                     type: boolean
+
+  /api/cooperative/meters/stats:
+    get:
+      operationId: getCooperativeMeterStats
+      tags: [cooperative]
+      summary: "[Deprecated] Use /api/v1/cooperative/meters/stats"
+      deprecated: true
+      description: |
+        Legacy alias for `GET /api/v1/cooperative/meters/stats`. Returns the same
+        per-meter production summary, scoped to the caller's cooperative and
+        cached in Redis for 2 minutes.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: date_from
+          in: query
+          description: Inclusive lower bound on reading timestamp (ISO 8601 date or date-time)
+          schema:
+            type: string
+            format: date-time
+        - name: date_to
+          in: query
+          description: Inclusive upper bound on reading timestamp (ISO 8601 date or date-time)
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Per-meter production summary
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/MeterStats'
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -1894,6 +1986,8 @@ paths:
           description: Invitation already used, or the email already has an account
         '410':
           description: Invitation revoked or expired (older than 48 hours)
+        '500':
+          $ref: '#/components/responses/InternalError'
 
   /api/cooperative/invitations:
     get:
@@ -2594,16 +2688,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
-  /api/certificates/{id}/transfer:
+  /api/v1/certificates/{id}/transfer:
     post:
-      operationId: transferCertificate
+      operationId: transferCertificateV1
       tags: [certificates]
-      summary: Transfer a certificate to another cooperative
+      summary: Transfer a certificate to a Stellar address (v1)
       description: |
-        Transfers ownership of a certificate to a recipient cooperative. When
-        the certificate was acquired through the marketplace, the transfer is
-        recorded in `transfer_history` and the associated listing is marked
-        `completed`.
+        Transfers ownership of a certificate to the Stellar G-address supplied in
+        `to_address`. The caller must belong to the cooperative that owns the
+        certificate; cross-cooperative attempts are rejected with `403`.
+
+        Returns the updated certificate object.
       security:
         - bearerAuth: []
       parameters:
@@ -2622,19 +2717,30 @@ paths:
             schema:
               $ref: '#/components/schemas/TransferRequest'
             example:
-              recipient_cooperative_id: c0e1f2a3-b4c5-6789-abcd-ef0123456789
-              listing_id: 7f3a1b2c-4d5e-6f70-8192-a3b4c5d6e7f8
+              to_address: GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUV
       responses:
         '200':
-          description: Certificate transferred
+          description: Certificate transferred — updated certificate returned
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TransferResponse'
+                $ref: '#/components/schemas/Certificate'
         '400':
-          $ref: '#/components/responses/ValidationError'
+          description: Invalid request body or malformed Stellar G-address
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller's cooperative does not own the certificate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Certificate does not belong to your cooperative
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -2644,6 +2750,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/Error'
 
+  /api/certificates/{id}/transfer:
+    post:
+      operationId: transferCertificate
+      tags: [certificates]
+      summary: Transfer a certificate to a Stellar address
+      deprecated: true
+      description: |
+        Legacy alias for `POST /api/v1/certificates/{id}/transfer`. Transfers
+        ownership of a certificate to the Stellar G-address supplied in
+        `to_address`. The caller must belong to the cooperative that owns the
+        certificate; cross-cooperative attempts are rejected with `403`.
+
+        Returns the updated certificate object.
   /api/certificates/{id}/split:
     post:
       operationId: splitCertificate
@@ -2679,22 +2798,62 @@ paths:
       responses:
         '201':
           description: Certificate split into fractional child certificates
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/SplitCertificateResponse'
         '400':
           description: Invalid `parts` value (must be an integer between 2 and 100)
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ValidationError'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Caller's cooperative does not own the certificate
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           description: Certificate is already retired or already split
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error: Certificate does not belong to your cooperative
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Certificate retired or already transferred
+          headers:
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+            Link:
+              $ref: '#/components/headers/Link'
           content:
             application/json:
               schema:
@@ -4238,37 +4397,54 @@ components:
 
     TransferRequest:
       type: object
-      required: [recipient_cooperative_id]
+      required: [to_address]
       properties:
-        recipient_cooperative_id:
+        to_address:
           type: string
-          format: uuid
-          example: c0e1f2a3-b4c5-6789-abcd-ef0123456789
-        listing_id:
-          type: ['string', 'null']
-          format: uuid
-          description: Marketplace listing this transfer fulfils, if any
-          example: 7f3a1b2c-4d5e-6f70-8192-a3b4c5d6e7f8
+          pattern: '^G[A-Z2-7]{55}$'
+          description: Stellar G-address of the recipient
+          example: GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUV
 
-    TransferResponse:
+    Certificate:
       type: object
-      required: [certificate_id, from_cooperative_id, to_cooperative_id, transferred_at]
+      required: [id, kwh, issued_at, retired]
       properties:
-        certificate_id:
+        id:
           type: string
           format: uuid
-        from_cooperative_id:
-          type: string
-          format: uuid
-        to_cooperative_id:
-          type: string
-          format: uuid
-        transferred_at:
+        kwh:
+          type: number
+        issued_at:
           type: string
           format: date-time
+        expires_at:
+          type: ['string', 'null']
+          format: date-time
+        retired:
+          type: boolean
+        retired_at:
+          type: ['string', 'null']
+          format: date-time
+        retired_by:
+          type: ['string', 'null']
+        mint_tx_hash:
+          type: ['string', 'null']
+        meter_id:
+          type: ['string', 'null']
+          format: uuid
+        cooperative_id:
+          type: ['string', 'null']
+          format: uuid
+        owner_address:
+          type: ['string', 'null']
+          description: Stellar G-address of the current holder
+          example: GABCDEFGHIJKLMNOPQRSTUVWXYZ234567ABCDEFGHIJKLMNOPQRSTUV
         transfer_tx_hash:
           type: ['string', 'null']
           description: On-chain transfer transaction hash, if applicable
+        transferred_at:
+          type: ['string', 'null']
+          format: date-time
 
     # ── Meters ────────────────────────────────────────────────────────────────
     RegisterMeterRequest:
@@ -4314,6 +4490,27 @@ components:
         cooperative_id:
           type: string
           format: uuid
+
+    MeterStats:
+      type: object
+      description: Per-meter production summary for the caller's cooperative
+      required: [meter_id, name, total_kwh, reading_count, last_reading_at]
+      properties:
+        meter_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        total_kwh:
+          type: number
+          description: Sum of kWh across readings in the requested range
+        reading_count:
+          type: integer
+          description: Number of readings in the requested range
+        last_reading_at:
+          type: ['string', 'null']
+          format: date-time
+          description: Timestamp of the most recent reading, or null if none
 
     # ── Jobs ──────────────────────────────────────────────────────────────────
     Job:

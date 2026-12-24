@@ -75,6 +75,15 @@ export const env = createEnv({
     AWS_REGION: z.string().default('us-east-1'),
     READINGS_RATE_LIMIT_PER_MINUTE: z.string().optional(),
     READINGS_RATE_LIMIT_WINDOW_SECONDS: z.string().optional(),
+    // Maximum allowed JSON request body size (in bytes) for /api/readings.
+    // Defaults to 10240 (10 KB); the route falls back to the same value.
+    READINGS_BODY_LIMIT_BYTES: z
+      .string()
+      .optional()
+      .transform((v) => (v === undefined || v.trim() === '' ? '10240' : v.trim()))
+      .refine((v) => /^\d+$/.test(v) && Number(v) > 0, {
+        message: 'READINGS_BODY_LIMIT_BYTES must be a positive integer',
+      }),
     WEBHOOK_SECRET: z.string().min(16).optional(),
     // PgBouncer pooled connection string (production). When set, server code
     // should prefer this over direct Supabase connections to avoid exhausting
@@ -130,6 +139,7 @@ export const env = createEnv({
     NEXT_PUBLIC_COMMUNITY_GOVERNANCE_ID: process.env.NEXT_PUBLIC_COMMUNITY_GOVERNANCE_ID,
     READINGS_RATE_LIMIT_PER_MINUTE: process.env.READINGS_RATE_LIMIT_PER_MINUTE,
     READINGS_RATE_LIMIT_WINDOW_SECONDS: process.env.READINGS_RATE_LIMIT_WINDOW_SECONDS,
+    READINGS_BODY_LIMIT_BYTES: process.env.READINGS_BODY_LIMIT_BYTES,
     WEBHOOK_SECRET: process.env.WEBHOOK_SECRET,
     PGBOUNCER_URL: process.env.PGBOUNCER_URL,
     PGBOUNCER_POOL_SIZE: process.env.PGBOUNCER_POOL_SIZE,

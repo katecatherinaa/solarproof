@@ -17,6 +17,21 @@ import { ReadingMetadataSchema } from '@/lib/reading-metadata'
 
 const NONCE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
 
+const DEFAULT_READINGS_BODY_LIMIT_BYTES = 10 * 1024 // 10 KB
+
+/**
+ * Resolve the maximum allowed request body size for POST /api/readings.
+ * Configurable via READINGS_BODY_LIMIT_BYTES; falls back to 10 KB when the
+ * value is missing, non-numeric, or non-positive.
+ */
+function getReadingsBodyLimitBytes(): number {
+  const raw = process.env.READINGS_BODY_LIMIT_BYTES
+  if (!raw) return DEFAULT_READINGS_BODY_LIMIT_BYTES
+  const parsed = Number(raw)
+  if (!Number.isFinite(parsed) || parsed <= 0) return DEFAULT_READINGS_BODY_LIMIT_BYTES
+  return Math.floor(parsed)
+}
+
 function isAlreadyAnchoredError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const e = error as { code?: string; message?: string }
@@ -175,6 +190,29 @@ export async function POST(req: NextRequest) {
   const correlationId = req.headers.get('x-correlation-id') ?? undefined
   const log = correlationId ? logger.withCorrelationId(correlationId) : logger
 
+  // Reject oversized payloads before any parsing or signature work.
+  const bodyLimitBytes = getReadingsBodyLimitBytes()
+  const contentLengthHeader = req.headers.get('content-length')
+  if (contentLengthHeader !== null) {
+    const declaredLength = Number(contentLengthHeader)
+    if (Number.isFinite(declaredLength) && declaredLength > bodyLimitBytes) {
+      log.warn('readings.post.payload_too_large', { contentLength: declaredLength, limit: bodyLimitBytes })
+      return NextResponse.json(
+        { error: 'Payload too large', code: ErrorCategory.VALIDATION },
+        { status: 413 }
+      )
+    }
+  }
+
+  const rawBody = await req.text()
+  if (Buffer.byteLength(rawBody, 'utf8') > bodyLimitBytes) {
+    log.warn('readings.post.payload_too_large', { limit: bodyLimitBytes })
+    return NextResponse.json(
+      { error: 'Payload too large', code: ErrorCategory.VALIDATION },
+      { status: 413 }
+    )
+  }
+
   // IP-based rate limit: 10 requests / 60 s per IP (abuse protection)
   const ip = getClientIp(req)
   const ipRl = checkIpRateLimit(`ip:readings:${ip}`, IP_RATE_LIMIT, IP_RATE_WINDOW_MS)
@@ -194,7 +232,12 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const body = await req.json().catch(() => null)
+  let body: unknown
+  try {
+    body = JSON.parse(rawBody)
+  } catch {
+    body = null
+  }
   if (body === null) {
     return NextResponse.json(
       { error: 'Request body must be valid JSON', code: ErrorCategory.VALIDATION },

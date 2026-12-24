@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Moon, Sun, Building2, User, Bell, CreditCard, Palette, ChevronRight } from 'lucide-react'
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { TeamAccess } from '@/components/team-access'
 
 type ThemePreference = 'light' | 'dark' | 'system'
@@ -179,6 +180,14 @@ export default function SettingsPage() {
     setTheme(next)
   }
 
+  function replayOnboardingTour() {
+    if (typeof window !== 'undefined') {
+      document.cookie = 'sp_operator_tour_seen=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/'
+      window.dispatchEvent(new CustomEvent('operator-tour:start'))
+    }
+    router.push('/dashboard?tour=1')
+  }
+
   function resetDashboardFilters() {
     if (typeof window === 'undefined') return
     const userId = window.localStorage.getItem('userId') || 'anonymous'
@@ -267,6 +276,30 @@ export default function SettingsPage() {
           <p className="mt-3 text-xs text-gray-500 dark:text-gray-400" data-testid="theme-current">
             Current preference: {mounted ? THEME_OPTIONS.find((o) => o.value === currentTheme)?.label : '—'}
           </p>
+        </section>
+
+        {/* Help - Issue #811: Re-trigger the first-time operator tour */}
+        <section className="rounded-xl border border-gray-200 bg-white p-6 dark:border-gray-800 dark:bg-gray-950">
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-yellow-100 dark:bg-yellow-900/30">
+              <HelpCircle className="h-5 w-5 text-yellow-600 dark:text-yellow-400" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-lg font-semibold text-gray-900 dark:text-gray-100">Help</h2>
+              <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                Replay the guided tour of the dashboard, meters, readings, certificates and verification.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={replayOnboardingTour}
+            aria-label="Replay onboarding tour"
+            className="inline-flex items-center gap-2 rounded-md bg-yellow-400 px-4 py-2 text-sm font-medium text-gray-900 transition hover:bg-yellow-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-yellow-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-gray-950"
+          >
+            <RotateCcw className="h-4 w-4" aria-hidden="true" />
+            Replay onboarding tour
+          </button>
         </section>
 
         {/* Notifications - Issue #121: Real-time certificate alerts */}

@@ -182,6 +182,7 @@ async function loadHandlers() {
     ['/api/verify/{id}', '@/app/api/verify/[id]/route', ['GET']],
     ['/api/certificates', '@/app/api/certificates/route', ['GET']],
     ['/api/certificates/{id}/retire', '@/app/api/certificates/[id]/retire/route', ['POST']],
+    ['/api/certificates/{id}/transfer', '@/app/api/certificates/[id]/transfer/route', ['POST']],
     ['/api/health', '@/app/api/health/route', ['GET']],
     ['/api/ready', '@/app/api/ready/route', ['GET']],
   ];
@@ -257,6 +258,9 @@ const sampleBodies: Record<string, unknown> = {
     signature: 'sig',
   },
   'POST /api/certificates/{id}/retire': { reason: 'test' },
+  'POST /api/certificates/{id}/transfer': {
+    to_address: 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+  },
 };
 
 // ---------------------------------------------------------------------------

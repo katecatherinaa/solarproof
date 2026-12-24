@@ -280,6 +280,58 @@ export async function invalidateMeterRevocation(meterId: string): Promise<void> 
   }
 }
 
+// ── Meter stats ──────────────────────────────────────────────────────────────
+
+const METER_STATS_TTL = 120 // seconds
+
+/**
+ * Build the Redis key for a per-meter stats cache entry.
+ *
+ * @param cooperativeId - Cooperative UUID the stats are scoped to.
+ * @param dateFrom - Optional inclusive lower bound (ISO date string).
+ * @param dateTo - Optional inclusive upper bound (ISO date string).
+ * @returns Redis key string in the form `meter-stats:<cooperativeId>:<from|all>:<to|all>`.
+ */
+export function meterStatsCacheKey(
+  cooperativeId: string,
+  dateFrom?: string | null,
+  dateTo?: string | null,
+) {
+  return `meter-stats:${cooperativeId}:${dateFrom || 'all'}:${dateTo || 'all'}`
+}
+
+/**
+ * Retrieve cached per-meter stats from Redis.
+ * Falls back to `null` (cache miss) when Redis is unavailable or errors.
+ *
+ * @param key - Cache key produced by {@link meterStatsCacheKey}.
+ * @returns The cached stats payload, or `null` on a cache miss.
+ */
+export async function getCachedMeterStats<T>(key: string): Promise<T | null> {
+  if (!UPSTASH_REDIS_REST_URL) return null
+  try {
+    return await redisGet<T>(key)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Cache per-meter stats in Redis with a 120-second TTL.
+ * No-op when Redis is unavailable or errors.
+ *
+ * @param key - Cache key produced by {@link meterStatsCacheKey}.
+ * @param value - Serialisable stats payload to cache.
+ */
+export async function setCachedMeterStats(key: string, value: unknown): Promise<void> {
+  if (!UPSTASH_REDIS_REST_URL) return
+  try {
+    await redisSet(key, value, METER_STATS_TTL)
+  } catch {
+    // The database remains authoritative when Redis is unavailable.
+  }
+}
+
 // ── Rate limiting ─────────────────────────────────────────────────────────────
 
 const RATE_LIMIT_WINDOW = 60 // seconds
